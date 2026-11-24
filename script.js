@@ -511,8 +511,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         carrinho.forEach(item => {
             let unitFormatado = item.valorUnitarioFinal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
             let totalFormatado = item.valorTotalLinha.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-            textoCopia += `[${item.codigo}] ${item.nome} (${item.embalagem})\n`;
-            textoCopia += `Qtd: ${item.quantidade} | Unit: ${unitFormatado}\n`;
+
+            // Limpa caracteres residuais da embalagem (ex: "-(200 LT)" -> "200 LT") e padroniza "LT" -> "l"
+            let embalagemLimpa = String(item.embalagem || '')
+                .replace(/^[\s\-()]+|[\s\-()]+$/g, '')
+                .replace(/\bLT\b/gi, 'l')
+                .trim();
+
+            let linhaTitulo = embalagemLimpa
+                ? `${item.codigo} - ${item.nome} - ${embalagemLimpa}`
+                : `${item.codigo} - ${item.nome}`;
+
+            textoCopia += `${linhaTitulo}\n`;
+            textoCopia += `Qtd: ${item.quantidade}\n`;
+            textoCopia += `Valor unitário: ${unitFormatado}\n`;
             textoCopia += `Total: ${totalFormatado}\n\n`;
         });
         textoCopia += `TOTAL ESTIMADO: ${cartTotal.innerText}\n\n`;
