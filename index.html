@@ -83,9 +83,18 @@
                         </ul>
 
                         <div class="cart-footer">
-                            <div class="form-group" style="margin-bottom: 10px;">
-                                <label for="ipi-input">IPI (%):</label>
-                                <input type="number" id="ipi-input" value="0" min="0" max="100" step="0.01" placeholder="Ex: 5">
+                            <div style="margin-bottom: 12px; padding: 10px; background: #f8f9fa; border: 1px solid #e2e6ea; border-radius: 6px;">
+                                <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: bold; color: #333;">Logos do Orçamento (PDF):</p>
+
+                                <div class="form-group" style="margin-bottom: 8px;">
+                                    <label for="logo-minha-file" style="font-size: 12px; display: block; margin-bottom: 3px;">Sua Logo:</label>
+                                    <input type="file" id="logo-minha-file" accept="image/*" style="font-size: 12px; width: 100%;">
+                                </div>
+
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="logo-representada-file" style="font-size: 12px; display: block; margin-bottom: 3px;">Logo da Representada:</label>
+                                    <input type="file" id="logo-representada-file" accept="image/*" style="font-size: 12px; width: 100%;">
+                                </div>
                             </div>
 
                             <p><strong>Total Líquido:</strong> <span id="cart-total">R$ 0,00</span></p>
@@ -103,7 +112,7 @@
 
     </div>
 
-    <!-- MODAL DE QUANTIDADE E DESCONTO -->
+    <!-- MODAL DE QUANTIDADE, DESCONTO E IMPOSTO -->
     <div id="add-modal" class="modal hidden">
         <div class="modal-content">
             <h3>Adicionar ao Carrinho</h3>
@@ -117,6 +126,11 @@
             <div class="form-group">
                 <label for="modal-discount">Desconto (%):</label>
                 <input type="number" id="modal-discount" value="0" min="0" max="100" step="0.1">
+            </div>
+
+            <div class="form-group">
+                <label for="modal-tax">Imposto (%):</label>
+                <input type="number" id="modal-tax" value="0" min="0" max="100" step="0.01">
             </div>
 
             <div class="modal-actions">

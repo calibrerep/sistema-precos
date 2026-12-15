@@ -50,7 +50,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cartCount = document.getElementById('cart-count');
     const cartTotal = document.getElementById('cart-total');
     const cartTotalIpi = document.getElementById('cart-total-ipi');
-    const ipiInput = document.getElementById('ipi-input');
+    const logoMinhaFile = document.getElementById('logo-minha-file');
+    const logoRepresentadaFile = document.getElementById('logo-representada-file');
     const btnCopyCart = document.getElementById('btn-copy-cart');
     const btnClearCart = document.getElementById('btn-clear-cart');
     const btnExportCsv = document.getElementById('btn-export-csv');
@@ -61,16 +62,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnModalConfirm = document.getElementById('modal-confirm');
     const inputQty = document.getElementById('modal-qty');
     const inputDiscount = document.getElementById('modal-discount');
+    const inputTax = document.getElementById('modal-tax');
     let itemPendente = null;
 
     function formatarMoeda(valor) {
         return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-    }
-
-    function obterAliquotaIpi() {
-        if (!ipiInput) return 0;
-        const val = parseFloat(ipiInput.value);
-        return isNaN(val) || val < 0 ? 0 : val;
     }
 
     function formatarEmbalagemLimpa(emb) {
@@ -88,28 +84,38 @@ document.addEventListener('DOMContentLoaded', async () => {
             : `${item.codigo} - ${item.nome}`;
     }
 
-    function calcularTotaisComIpi() {
-        const aliqIpi = obterAliquotaIpi();
-        const fatorIpi = 1 + (aliqIpi / 100);
+    function obterValoresItem(item) {
+        const qtd = item.quantidade || 1;
+        const unitLiq = item.valorUnitarioFinal || 0;
+        const impPerc = parseFloat(item.impostoAplicado) || 0;
+        const unitComImposto = unitLiq * (1 + (impPerc / 100));
+        const totalLiquidoLinha = item.valorTotalLinha !== undefined ? item.valorTotalLinha : (unitLiq * qtd);
+        const totalComImpostoLinha = unitComImposto * qtd;
 
+        return {
+            qtd,
+            impPerc,
+            unitLiq,
+            unitComImposto,
+            totalLiquidoLinha,
+            totalComImpostoLinha
+        };
+    }
+
+    function calcularTotaisCotacao() {
         let totalLiquido = 0;
-        let totalComIpi = 0;
+        let totalComImposto = 0;
 
         carrinho.forEach(item => {
-            const unitLiq = item.valorUnitarioFinal;
-            const unitComIpi = unitLiq * fatorIpi;
-            totalLiquido += item.valorTotalLinha;
-            totalComIpi += unitComIpi * item.quantidade;
+            const calc = obterValoresItem(item);
+            totalLiquido += calc.totalLiquidoLinha;
+            totalComImposto += calc.totalComImpostoLinha;
         });
 
         if (cartTotal) cartTotal.innerText = formatarMoeda(totalLiquido);
-        if (cartTotalIpi) cartTotalIpi.innerText = formatarMoeda(totalComIpi);
+        if (cartTotalIpi) cartTotalIpi.innerText = formatarMoeda(totalComImposto);
 
-        return { aliqIpi, fatorIpi, totalLiquido, totalComIpi };
-    }
-
-    if (ipiInput) {
-        ipiInput.addEventListener('input', calcularTotaisComIpi);
+        return { totalLiquido, totalComImposto };
     }
 
     // Monitorizar estado de login
@@ -402,6 +408,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('modal-product-name').innerText = `[${itemPendente.codigo}] ${itemPendente.nome} (${itemPendente.embalagem})`;
             inputQty.value = 1;
             inputDiscount.value = 0;
+            if (inputTax) inputTax.value = 0;
             modal.classList.remove('hidden');
             inputQty.focus();
         }
@@ -417,6 +424,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (desc < 0) desc = 0;
         if (desc > 100) desc = 100;
 
+        let imp = inputTax ? (parseFloat(inputTax.value) || 0) : 0;
+        if (imp < 0) imp = 0;
+
         let valorBaseNum = parseFloat(itemPendente.precoOriginalString.replace('R$', '').replace(/\./g, '').replace(',', '.').trim());
         let valorComDesconto = valorBaseNum * (1 - (desc / 100));
         let valorTotalLinha = valorComDesconto * qtd;
@@ -425,12 +435,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             let idx = itemPendente.editIndex;
             carrinho[idx].quantidade = qtd;
             carrinho[idx].descontoAplicado = desc;
+            carrinho[idx].impostoAplicado = imp;
             carrinho[idx].valorUnitarioFinal = valorComDesconto;
             carrinho[idx].valorTotalLinha = valorTotalLinha;
         } else {
             const indexExistente = carrinho.findIndex(item => item.codigo === itemPendente.codigo);
             if (indexExistente !== -1) {
-                alert('Este item já está no carrinho! Pode editar o desconto ou quantidade diretamente na lista.');
+                alert('Este item já está no carrinho! Pode editar o desconto, imposto ou quantidade diretamente na lista.');
                 modal.classList.add('hidden');
                 itemPendente = null;
                 return;
@@ -443,6 +454,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 precoOriginalString: itemPendente.precoOriginalString,
                 quantidade: qtd,
                 descontoAplicado: desc,
+                impostoAplicado: imp,
                 valorUnitarioFinal: valorComDesconto,
                 valorTotalLinha: valorTotalLinha
             });
@@ -482,6 +494,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('modal-product-name').innerText = `[${item.codigo}] ${item.nome} (${item.embalagem})`;
             inputQty.value = item.quantidade;
             inputDiscount.value = item.descontoAplicado;
+            if (inputTax) inputTax.value = item.impostoAplicado || 0;
             modal.classList.remove('hidden');
             inputQty.focus();
             return;
@@ -505,34 +518,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         cartCount.innerText = `(${carrinho.length})`;
-        const { fatorIpi } = calcularTotaisComIpi();
+        calcularTotaisCotacao();
 
         carrinho.forEach((item, index) => {
             const li = document.createElement('li');
             li.className = 'cart-item';
-            const unitComIpi = item.valorUnitarioFinal * fatorIpi;
+            const calc = obterValoresItem(item);
+
             let htmlDesconto = item.descontoAplicado > 0 ? `<span class="cart-discount" style="color: #e67e22; font-weight: bold;">(-${item.descontoAplicado}%)</span>` : '';
-            let unitarioFormatado = formatarMoeda(item.valorUnitarioFinal);
-            let unitComIpiFormatado = formatarMoeda(unitComIpi);
-            let totalLinhaFormatado = formatarMoeda(item.valorTotalLinha);
+            let htmlImposto = calc.impPerc > 0 ? `<span style="color: #0056b3; font-weight: bold;">(+${calc.impPerc}% imp.)</span>` : '';
 
             li.innerHTML = `
                 <div style="flex: 1;">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <span class="cart-item-title">${item.nome}</span>
-                        <button class="btn-edit-item" data-index="${index}" title="Editar quantidade ou desconto" style="background: #ffc107; border: none; border-radius: 3px; padding: 2px 6px; font-size: 11px; cursor: pointer; font-weight: bold;">✏️ Editar</button>
+                        <button class="btn-edit-item" data-index="${index}" title="Editar quantidade, desconto ou imposto" style="background: #ffc107; border: none; border-radius: 3px; padding: 2px 6px; font-size: 11px; cursor: pointer; font-weight: bold;">✏️ Editar</button>
                     </div>
                     <span class="cart-item-code">${item.codigo} | ${item.embalagem}</span>
-                    <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px;">
+                    <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap;">
                         <div class="cart-qty-controls">
                             <button class="btn-qty-minus" data-index="${index}">-</button>
                             <span>${item.quantidade}x</span>
                             <button class="btn-qty-plus" data-index="${index}">+</button>
                         </div>
-                        <div>${unitarioFormatado} ${htmlDesconto}</div>
+                        <div>${formatarMoeda(calc.unitLiq)} ${htmlDesconto} ${htmlImposto}</div>
                     </div>
-                    <div style="font-size: 12px; color: #555; margin-top: 2px;">Unit. c/ imposto: ${unitComIpiFormatado}</div>
-                    <span class="cart-price-total">${totalLinhaFormatado}</span>
+                    <div style="font-size: 12px; color: #555; margin-top: 2px;">Unit. c/ imposto: ${formatarMoeda(calc.unitComImposto)}</div>
+                    <span class="cart-price-total">${formatarMoeda(calc.totalLiquidoLinha)}</span>
                 </div>
                 <button class="btn-remove" data-index="${index}" title="Remover item">X</button>
             `;
@@ -550,20 +562,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     btnCopyCart.addEventListener('click', () => {
         if (carrinho.length === 0) { alert('Adicione produtos!'); return; }
-        const { fatorIpi, totalComIpi } = calcularTotaisComIpi();
+        const { totalComImposto } = calcularTotaisCotacao();
         let textoCopia = "🛒 LISTA DE COTAÇÃO:\n\n";
 
         carrinho.forEach(item => {
-            const unitLiq = item.valorUnitarioFinal;
-            const unitComIpi = unitLiq * fatorIpi;
+            const calc = obterValoresItem(item);
             textoCopia += `${formatarTituloItem(item)}\n`;
-            textoCopia += `Qtd: ${item.quantidade}\n`;
-            textoCopia += `Valor unitário: ${formatarMoeda(unitLiq)}\n`;
-            textoCopia += `Valor unitario com imposto: ${formatarMoeda(unitComIpi)}\n`;
-            textoCopia += `Total Liquido: ${formatarMoeda(item.valorTotalLinha)}\n\n`;
+            textoCopia += `Qtd: ${calc.qtd}\n`;
+            textoCopia += `Valor unitário: ${formatarMoeda(calc.unitLiq)}\n`;
+            textoCopia += `Valor unitario com imposto: ${formatarMoeda(calc.unitComImposto)}\n`;
+            textoCopia += `Total Liquido: ${formatarMoeda(calc.totalLiquidoLinha)}\n\n`;
         });
 
-        textoCopia += `TOTAL COM IMPOSTO: ${formatarMoeda(totalComIpi)}\n\n`;
+        textoCopia += `TOTAL COM IMPOSTO: ${formatarMoeda(totalComImposto)}\n\n`;
         textoCopia += "*Itens sem impostos calculados.\n";
         textoCopia += "*Frete FOB (Por conta do cliente).";
 
@@ -576,22 +587,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     btnExportCsv.addEventListener('click', () => {
         if (carrinho.length === 0) { alert('Adicione produtos!'); return; }
-        const { fatorIpi, totalLiquido, totalComIpi } = calcularTotaisComIpi();
+        const { totalLiquido, totalComImposto } = calcularTotaisCotacao();
         let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        csvContent += "Código;Nome;Embalagem;Quantidade;Valor Unitário Líquido (R$);Valor Unitário c/ Imposto (R$);Total Líquido (R$)\n";
+        csvContent += "Código;Nome;Embalagem;Quantidade;Valor Unitário Líquido (R$);Imposto (%);Valor Unitário c/ Imposto (R$);Total Líquido (R$)\n";
 
         carrinho.forEach(item => {
+            const calc = obterValoresItem(item);
             let nomeStr = `"${item.nome}"`;
-            let unitLiqStr = item.valorUnitarioFinal.toFixed(2).replace('.', ',');
-            let unitIpiStr = (item.valorUnitarioFinal * fatorIpi).toFixed(2).replace('.', ',');
-            let totalLiqStr = item.valorTotalLinha.toFixed(2).replace('.', ',');
-            csvContent += `${item.codigo};${nomeStr};${item.embalagem};${item.quantidade};${unitLiqStr};${unitIpiStr};${totalLiqStr}\n`;
+            let unitLiqStr = calc.unitLiq.toFixed(2).replace('.', ',');
+            let impStr = calc.impPerc.toString().replace('.', ',');
+            let unitImpStr = calc.unitComImposto.toFixed(2).replace('.', ',');
+            let totalLiqStr = calc.totalLiquidoLinha.toFixed(2).replace('.', ',');
+            csvContent += `${item.codigo};${nomeStr};${item.embalagem};${calc.qtd};${unitLiqStr};${impStr};${unitImpStr};${totalLiqStr}\n`;
         });
 
-        csvContent += `\nTotal Líquido;;;;;;"${totalLiquido.toFixed(2).replace('.', ',')}"\n`;
-        csvContent += `TOTAL COM IMPOSTO;;;;;;"${totalComIpi.toFixed(2).replace('.', ',')}"\n`;
-        csvContent += "\n\"*Itens sem impostos calculados.\";;;;;;\n";
-        csvContent += "\"*Frete FOB (Por conta do cliente).\";;;;;;\n";
+        csvContent += `\nTotal Líquido;;;;;;;${totalLiquido.toFixed(2).replace('.', ',')}\n`;
+        csvContent += `TOTAL COM IMPOSTO;;;;;;;${totalComImposto.toFixed(2).replace('.', ',')}\n`;
+        csvContent += "\n\"*Itens sem impostos calculados.\";;;;;;;\n";
+        csvContent += "\"*Frete FOB (Por conta do cliente).\";;;;;;;\n";
 
         const link = document.createElement("a");
         link.setAttribute("href", encodeURI(csvContent));
@@ -601,7 +614,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.body.removeChild(link);
     });
 
-    async function carregarImagemBase64(caminho) {
+    function lerArquivoComoDataUrl(file) {
+        return new Promise((resolve) => {
+            if (!file) {
+                resolve(null);
+                return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function carregarImagemFallback(caminho) {
         try {
             const resp = await fetch(caminho);
             if (!resp.ok) return null;
@@ -615,6 +641,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch {
             return null;
         }
+    }
+
+    function detectarFormatoImagem(dataUrl) {
+        if (!dataUrl || typeof dataUrl !== 'string') return 'PNG';
+        if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) return 'JPEG';
+        if (dataUrl.startsWith('data:image/webp')) return 'WEBP';
+        return 'PNG';
     }
 
     if (btnExportPdf) {
@@ -631,18 +664,26 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const { jsPDF } = window.jspdf;
             const docPdf = new jsPDF({ unit: 'mm', format: 'a4' });
-            const { aliqIpi, fatorIpi, totalLiquido, totalComIpi } = calcularTotaisComIpi();
+            const { totalLiquido, totalComImposto } = calcularTotaisCotacao();
 
-            const logoMinha = await carregarImagemBase64('./logo-minha.png');
-            const logoRep = await carregarImagemBase64('./logo-representada.png');
+            const fileMinha = logoMinhaFile && logoMinhaFile.files[0] ? logoMinhaFile.files[0] : null;
+            const fileRep = logoRepresentadaFile && logoRepresentadaFile.files[0] ? logoRepresentadaFile.files[0] : null;
+
+            const logoMinha = fileMinha
+                ? await lerArquivoComoDataUrl(fileMinha)
+                : await carregarImagemFallback('./logo-minha.png');
+
+            const logoRep = fileRep
+                ? await lerArquivoComoDataUrl(fileRep)
+                : await carregarImagemFallback('./logo-representada.png');
 
             let y = 14;
 
             if (logoMinha) {
-                docPdf.addImage(logoMinha, 'PNG', 15, y, 30, 15);
+                docPdf.addImage(logoMinha, detectarFormatoImagem(logoMinha), 15, y, 30, 15);
             }
             if (logoRep) {
-                docPdf.addImage(logoRep, 'PNG', 165, y, 30, 15);
+                docPdf.addImage(logoRep, detectarFormatoImagem(logoRep), 165, y, 30, 15);
             }
 
             docPdf.setFont('helvetica', 'bold');
@@ -652,7 +693,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             docPdf.setFont('helvetica', 'normal');
             docPdf.setFontSize(9);
             const dataHoje = new Date().toLocaleDateString('pt-BR');
-            docPdf.text(`Data: ${dataHoje}  |  IPI: ${aliqIpi}%`, 105, y + 12, { align: 'center' });
+            docPdf.text(`Data: ${dataHoje}`, 105, y + 12, { align: 'center' });
 
             y += 22;
             docPdf.setDrawColor(190);
@@ -667,21 +708,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                     y = 18;
                 }
 
-                const unitLiq = item.valorUnitarioFinal;
-                const unitComIpi = unitLiq * fatorIpi;
+                const calc = obterValoresItem(item);
 
                 docPdf.setFont('helvetica', 'bold');
                 docPdf.text(formatarTituloItem(item), 15, y);
                 y += 5;
 
                 docPdf.setFont('helvetica', 'normal');
-                docPdf.text(`Qtd: ${item.quantidade}`, 15, y);
+                docPdf.text(`Qtd: ${calc.qtd}`, 15, y);
                 y += 5;
-                docPdf.text(`Valor unitário: ${formatarMoeda(unitLiq)}`, 15, y);
+                docPdf.text(`Valor unitário: ${formatarMoeda(calc.unitLiq)}`, 15, y);
                 y += 5;
-                docPdf.text(`Valor unitario com imposto: ${formatarMoeda(unitComIpi)}`, 15, y);
+                docPdf.text(`Valor unitario com imposto: ${formatarMoeda(calc.unitComImposto)}`, 15, y);
                 y += 5;
-                docPdf.text(`Total Liquido: ${formatarMoeda(item.valorTotalLinha)}`, 15, y);
+                docPdf.text(`Total Liquido: ${formatarMoeda(calc.totalLiquidoLinha)}`, 15, y);
                 y += 8;
             });
 
@@ -697,7 +737,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             docPdf.setFontSize(11);
             docPdf.text(`Total Liquido: ${formatarMoeda(totalLiquido)}`, 15, y);
             y += 6;
-            docPdf.text(`TOTAL COM IMPOSTO: ${formatarMoeda(totalComIpi)}`, 15, y);
+            docPdf.text(`TOTAL COM IMPOSTO: ${formatarMoeda(totalComImposto)}`, 15, y);
             y += 9;
 
             docPdf.setFont('helvetica', 'normal');
