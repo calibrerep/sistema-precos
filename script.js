@@ -33,13 +33,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const statusMsg = document.getElementById('upload-status');
     const errorLog = document.getElementById('error-log');
     const lastUpdateText = document.getElementById('last-update');
-    
+
     const searchInput = document.getElementById('search-input');
     const btnSearch = document.getElementById('btn-search');
     const btnClear = document.getElementById('btn-clear');
     const resultsList = document.getElementById('results-list');
 
-    let baseDeDados = []; 
+    let baseDeDados = [];
     let carrinho = JSON.parse(localStorage.getItem('carrinhoCotacao') || '[]');
     if (carrinho.length > 0 && carrinho[0].valorTotalLinha === undefined) {
         carrinho = [];
@@ -49,9 +49,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cartList = document.getElementById('cart-list');
     const cartCount = document.getElementById('cart-count');
     const cartTotal = document.getElementById('cart-total');
+    const cartTotalIpi = document.getElementById('cart-total-ipi');
+    const ipiInput = document.getElementById('ipi-input');
     const btnCopyCart = document.getElementById('btn-copy-cart');
     const btnClearCart = document.getElementById('btn-clear-cart');
     const btnExportCsv = document.getElementById('btn-export-csv');
+    const btnExportPdf = document.getElementById('btn-export-pdf');
 
     const modal = document.getElementById('add-modal');
     const btnModalCancel = document.getElementById('modal-cancel');
@@ -59,6 +62,55 @@ document.addEventListener('DOMContentLoaded', async () => {
     const inputQty = document.getElementById('modal-qty');
     const inputDiscount = document.getElementById('modal-discount');
     let itemPendente = null;
+
+    function formatarMoeda(valor) {
+        return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function obterAliquotaIpi() {
+        if (!ipiInput) return 0;
+        const val = parseFloat(ipiInput.value);
+        return isNaN(val) || val < 0 ? 0 : val;
+    }
+
+    function formatarEmbalagemLimpa(emb) {
+        return String(emb || '')
+            .replace(/^[\s\-()]+|[\s\-()]+$/g, '')
+            .replace(/\bLT\b/gi, ' l')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function formatarTituloItem(item) {
+        const embLimpa = formatarEmbalagemLimpa(item.embalagem);
+        return embLimpa
+            ? `${item.codigo} - ${item.nome} - ${embLimpa}`
+            : `${item.codigo} - ${item.nome}`;
+    }
+
+    function calcularTotaisComIpi() {
+        const aliqIpi = obterAliquotaIpi();
+        const fatorIpi = 1 + (aliqIpi / 100);
+
+        let totalLiquido = 0;
+        let totalComIpi = 0;
+
+        carrinho.forEach(item => {
+            const unitLiq = item.valorUnitarioFinal;
+            const unitComIpi = unitLiq * fatorIpi;
+            totalLiquido += item.valorTotalLinha;
+            totalComIpi += unitComIpi * item.quantidade;
+        });
+
+        if (cartTotal) cartTotal.innerText = formatarMoeda(totalLiquido);
+        if (cartTotalIpi) cartTotalIpi.innerText = formatarMoeda(totalComIpi);
+
+        return { aliqIpi, fatorIpi, totalLiquido, totalComIpi };
+    }
+
+    if (ipiInput) {
+        ipiInput.addEventListener('input', calcularTotaisComIpi);
+    }
 
     // Monitorizar estado de login
     onAuthStateChanged(auth, async (user) => {
@@ -68,10 +120,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             userInfoText.innerText = `Logado: ${user.email}`;
 
             if (user.email === 'calibrerep@gmail.com') {
-                if(btnToggleAdmin) btnToggleAdmin.style.display = 'inline-block';
+                if (btnToggleAdmin) btnToggleAdmin.style.display = 'inline-block';
             } else {
-                if(btnToggleAdmin) btnToggleAdmin.style.display = 'none';
-                if(adminArea) adminArea.classList.add('hidden');
+                if (btnToggleAdmin) btnToggleAdmin.style.display = 'none';
+                if (adminArea) adminArea.classList.add('hidden');
             }
 
             await carregarDadosDaNuvem();
@@ -175,7 +227,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "TabelaPrecos");
 
-            XLSX.writeFile(wb, `tabela_precos_completa_${new Date().toISOString().slice(0,10)}.xlsx`);
+            XLSX.writeFile(wb, `tabela_precos_completa_${new Date().toISOString().slice(0, 10)}.xlsx`);
         });
     }
 
@@ -190,7 +242,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const workbook = XLSX.read(data, { type: 'array' });
                 const worksheet = workbook.Sheets[workbook.SheetNames[0]];
                 const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
-                
+
                 const res = processarDados(jsonData);
                 const dataAtual = new Date().toLocaleString('pt-BR');
 
@@ -207,7 +259,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     lastUpdateText.innerText = `Última atualização: ${dataAtual}`;
                     statusMsg.style.color = "green";
                     statusMsg.innerText = `Sucesso! ${res.produtos.length} variações guardadas.`;
-                    
+
                     if (res.erros.length > 0) {
                         errorLog.classList.remove('hidden');
                         errorLog.innerText = "Atenção! Linhas com erro:\n\n" + res.erros.join('\n');
@@ -231,10 +283,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         for (let i = 0; i < rows.length; i++) {
             let col1 = String(rows[i][0] || '').trim();
             let col2 = String(rows[i][1] || '').trim();
-            if (!col1 && !col2) continue; 
+            if (!col1 && !col2) continue;
             const matchCol1 = col1.match(/^([A-Za-z]{2}\s\d{7})[\s-]*(.*)$/);
             if (!matchCol1) {
-                if (i === 0) continue; 
+                if (i === 0) continue;
                 erros.push(`Linha ${i + 1} - Produto mal formatado: "${col1}"`);
                 continue;
             }
@@ -245,9 +297,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const matchCol2 = variacao.trim().match(/^([A-Za-z0-9]{2})[^\w]*?(.*?)\s*(R\$.*)$/i);
                 if (matchCol2) {
                     let finalCodeNumber = matchCol2[1];
-                    let embalagem = matchCol2[2].replace(/\*/g, '').trim(); 
+                    let embalagem = matchCol2[2].replace(/\*/g, '').trim();
                     let preco = matchCol2[3];
-                    let codigoCompleto = `${baseCode}${finalCodeNumber}`; 
+                    let codigoCompleto = `${baseCode}${finalCodeNumber}`;
                     produtos.push({
                         codigoBase: baseCode, codigo: codigoCompleto,
                         codigoBusca: codigoCompleto.replace(/\s/g, '').toLowerCase(),
@@ -285,21 +337,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (query === '') return;
 
         const queryLimpa = query.replace(/\s/g, '');
-        
-        // Verifica se a busca é um número de linha (ex: "01", "02", "68", etc.)
         const isBuscaLinha = /^\d+$/.test(queryLimpa);
 
         const resultados = baseDeDados.filter(prod => {
             if (isBuscaLinha) {
-                // Remove as letras iniciais (ex: "BT ") e pega os números seguintes
                 const apenasNumeros = prod.codigo.replace(/^[A-Za-z\s]+/, '').replace(/\s/g, '').toLowerCase();
-                
-                // CORREÇÃO: Verifica se o código COMEÇA com o número digitado (ex: linha "01") 
-                // ou se bate certo com o código de busca normal
                 return apenasNumeros.startsWith(queryLimpa) || prod.codigoBusca.includes(queryLimpa);
             } else {
-                // Busca normal por texto, nome ou código completo
-                return prod.codigoBusca.includes(queryLimpa) || 
+                return prod.codigoBusca.includes(queryLimpa) ||
                        prod.nome.toLowerCase().includes(query) ||
                        prod.codigoBase.toLowerCase().replace(/\s/g, '').includes(queryLimpa);
             }
@@ -328,10 +373,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                         </div>
                         <div class="variant-actions">
                             <span class="price-tag">${v.preco}</span>
-                            <button class="btn-add" title="Adicionar" 
-                                data-codigo="${v.codigo}" 
-                                data-nome="${grupo.nome}" 
-                                data-embalagem="${v.embalagem}" 
+                            <button class="btn-add" title="Adicionar"
+                                data-codigo="${v.codigo}"
+                                data-nome="${grupo.nome}"
+                                data-embalagem="${v.embalagem}"
                                 data-preco="${v.preco}">+</button>
                         </div>
                     </li>
@@ -352,7 +397,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 nome: btn.dataset.nome,
                 embalagem: btn.dataset.embalagem,
                 precoOriginalString: btn.dataset.preco,
-                editIndex: -1 // Novo item
+                editIndex: -1
             };
             document.getElementById('modal-product-name').innerText = `[${itemPendente.codigo}] ${itemPendente.nome} (${itemPendente.embalagem})`;
             inputQty.value = 1;
@@ -377,30 +422,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         let valorTotalLinha = valorComDesconto * qtd;
 
         if (itemPendente.editIndex !== undefined && itemPendente.editIndex !== -1) {
-            // Edição de item existente no carrinho
             let idx = itemPendente.editIndex;
             carrinho[idx].quantidade = qtd;
             carrinho[idx].descontoAplicado = desc;
             carrinho[idx].valorUnitarioFinal = valorComDesconto;
             carrinho[idx].valorTotalLinha = valorTotalLinha;
         } else {
-            // Adição de novo item (verifica se já existe)
             const indexExistente = carrinho.findIndex(item => item.codigo === itemPendente.codigo);
             if (indexExistente !== -1) {
                 alert('Este item já está no carrinho! Pode editar o desconto ou quantidade diretamente na lista.');
                 modal.classList.add('hidden');
                 itemPendente = null;
-                return; 
+                return;
             }
 
             carrinho.push({
-                codigo: itemPendente.codigo, 
-                nome: itemPendente.nome, 
+                codigo: itemPendente.codigo,
+                nome: itemPendente.nome,
                 embalagem: itemPendente.embalagem,
                 precoOriginalString: itemPendente.precoOriginalString,
-                quantidade: qtd, 
-                descontoAplicado: desc, 
-                valorUnitarioFinal: valorComDesconto, 
+                quantidade: qtd,
+                descontoAplicado: desc,
+                valorUnitarioFinal: valorComDesconto,
                 valorTotalLinha: valorTotalLinha
             });
         }
@@ -414,21 +457,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     // =============== CARRINHO E CONTROLO DE ITENS ===============
     cartList.addEventListener('click', (e) => {
         const index = e.target.dataset.index;
-        if (e.target.classList.contains('btn-remove')) { 
-            carrinho.splice(index, 1); 
-        } 
+        if (e.target.classList.contains('btn-remove')) {
+            carrinho.splice(index, 1);
+        }
         else if (e.target.classList.contains('btn-qty-plus')) {
             carrinho[index].quantidade++;
             carrinho[index].valorTotalLinha = carrinho[index].quantidade * carrinho[index].valorUnitarioFinal;
-        } 
+        }
         else if (e.target.classList.contains('btn-qty-minus')) {
             if (carrinho[index].quantidade > 1) {
                 carrinho[index].quantidade--;
                 carrinho[index].valorTotalLinha = carrinho[index].quantidade * carrinho[index].valorUnitarioFinal;
             }
-        } 
+        }
         else if (e.target.classList.contains('btn-edit-item')) {
-            // Abrir modal para editar o item existente
             const item = carrinho[index];
             itemPendente = {
                 codigo: item.codigo,
@@ -443,8 +485,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             modal.classList.remove('hidden');
             inputQty.focus();
             return;
-        } else { 
-            return; 
+        } else {
+            return;
         }
 
         localStorage.setItem('carrinhoCotacao', JSON.stringify(carrinho));
@@ -453,23 +495,26 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function renderizarCarrinho() {
         cartList.innerHTML = '';
-        let totalGeral = 0;
 
         if (carrinho.length === 0) {
             cartList.innerHTML = '<li><p class="empty-cart">Seu carrinho está vazio.</p></li>';
             cartCount.innerText = '(0)';
-            cartTotal.innerText = 'R$ 0,00';
+            if (cartTotal) cartTotal.innerText = 'R$ 0,00';
+            if (cartTotalIpi) cartTotalIpi.innerText = 'R$ 0,00';
             return;
         }
 
         cartCount.innerText = `(${carrinho.length})`;
+        const { fatorIpi } = calcularTotaisComIpi();
 
         carrinho.forEach((item, index) => {
             const li = document.createElement('li');
             li.className = 'cart-item';
+            const unitComIpi = item.valorUnitarioFinal * fatorIpi;
             let htmlDesconto = item.descontoAplicado > 0 ? `<span class="cart-discount" style="color: #e67e22; font-weight: bold;">(-${item.descontoAplicado}%)</span>` : '';
-            let unitarioFormatado = item.valorUnitarioFinal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-            let totalLinhaFormatado = item.valorTotalLinha.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            let unitarioFormatado = formatarMoeda(item.valorUnitarioFinal);
+            let unitComIpiFormatado = formatarMoeda(unitComIpi);
+            let totalLinhaFormatado = formatarMoeda(item.valorTotalLinha);
 
             li.innerHTML = `
                 <div style="flex: 1;">
@@ -486,15 +531,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         </div>
                         <div>${unitarioFormatado} ${htmlDesconto}</div>
                     </div>
+                    <div style="font-size: 12px; color: #555; margin-top: 2px;">Unit. c/ imposto: ${unitComIpiFormatado}</div>
                     <span class="cart-price-total">${totalLinhaFormatado}</span>
                 </div>
                 <button class="btn-remove" data-index="${index}" title="Remover item">X</button>
             `;
             cartList.appendChild(li);
-            totalGeral += item.valorTotalLinha;
         });
-
-        cartTotal.innerText = totalGeral.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
     btnClearCart.addEventListener('click', () => {
@@ -507,27 +550,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     btnCopyCart.addEventListener('click', () => {
         if (carrinho.length === 0) { alert('Adicione produtos!'); return; }
+        const { fatorIpi, totalComIpi } = calcularTotaisComIpi();
         let textoCopia = "🛒 LISTA DE COTAÇÃO:\n\n";
+
         carrinho.forEach(item => {
-            let unitFormatado = item.valorUnitarioFinal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-            let totalFormatado = item.valorTotalLinha.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-            // Limpa caracteres residuais da embalagem (ex: "-(200 LT)" -> "200 LT") e padroniza "LT" -> "l"
-            let embalagemLimpa = String(item.embalagem || '')
-                .replace(/^[\s\-()]+|[\s\-()]+$/g, '')
-                .replace(/\bLT\b/gi, 'l')
-                .trim();
-
-            let linhaTitulo = embalagemLimpa
-                ? `${item.codigo} - ${item.nome} - ${embalagemLimpa}`
-                : `${item.codigo} - ${item.nome}`;
-
-            textoCopia += `${linhaTitulo}\n`;
+            const unitLiq = item.valorUnitarioFinal;
+            const unitComIpi = unitLiq * fatorIpi;
+            textoCopia += `${formatarTituloItem(item)}\n`;
             textoCopia += `Qtd: ${item.quantidade}\n`;
-            textoCopia += `Valor unitário: ${unitFormatado}\n`;
-            textoCopia += `Total: ${totalFormatado}\n\n`;
+            textoCopia += `Valor unitário: ${formatarMoeda(unitLiq)}\n`;
+            textoCopia += `Valor unitario com imposto: ${formatarMoeda(unitComIpi)}\n`;
+            textoCopia += `Total Liquido: ${formatarMoeda(item.valorTotalLinha)}\n\n`;
         });
-        textoCopia += `TOTAL ESTIMADO: ${cartTotal.innerText}\n\n`;
+
+        textoCopia += `TOTAL COM IMPOSTO: ${formatarMoeda(totalComIpi)}\n\n`;
         textoCopia += "*Itens sem impostos calculados.\n";
         textoCopia += "*Frete FOB (Por conta do cliente).";
 
@@ -540,17 +576,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     btnExportCsv.addEventListener('click', () => {
         if (carrinho.length === 0) { alert('Adicione produtos!'); return; }
-        let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; 
-        csvContent += "Código;Nome;Embalagem;Quantidade;Valor Unitário (R$);Valor Total (R$)\n";
+        const { fatorIpi, totalLiquido, totalComIpi } = calcularTotaisComIpi();
+        let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+        csvContent += "Código;Nome;Embalagem;Quantidade;Valor Unitário Líquido (R$);Valor Unitário c/ Imposto (R$);Total Líquido (R$)\n";
+
         carrinho.forEach(item => {
-            let nomeStr = `"${item.nome}"`; 
-            let unitarioStr = item.valorUnitarioFinal.toFixed(2).replace('.', ',');
-            let totalStr = item.valorTotalLinha.toFixed(2).replace('.', ',');
-            csvContent += `${item.codigo};${nomeStr};${item.embalagem};${item.quantidade};${unitarioStr};${totalStr}\n`;
+            let nomeStr = `"${item.nome}"`;
+            let unitLiqStr = item.valorUnitarioFinal.toFixed(2).replace('.', ',');
+            let unitIpiStr = (item.valorUnitarioFinal * fatorIpi).toFixed(2).replace('.', ',');
+            let totalLiqStr = item.valorTotalLinha.toFixed(2).replace('.', ',');
+            csvContent += `${item.codigo};${nomeStr};${item.embalagem};${item.quantidade};${unitLiqStr};${unitIpiStr};${totalLiqStr}\n`;
         });
-        csvContent += "\n;;\n";
-        csvContent += "\"*Itens sem impostos calculados.\";;\n";
-        csvContent += "\"*Frete FOB (Por conta do cliente).\";;\n";
+
+        csvContent += `\nTotal Líquido;;;;;;"${totalLiquido.toFixed(2).replace('.', ',')}"\n`;
+        csvContent += `TOTAL COM IMPOSTO;;;;;;"${totalComIpi.toFixed(2).replace('.', ',')}"\n`;
+        csvContent += "\n\"*Itens sem impostos calculados.\";;;;;;\n";
+        csvContent += "\"*Frete FOB (Por conta do cliente).\";;;;;;\n";
 
         const link = document.createElement("a");
         link.setAttribute("href", encodeURI(csvContent));
@@ -559,4 +600,113 @@ document.addEventListener('DOMContentLoaded', async () => {
         link.click();
         document.body.removeChild(link);
     });
+
+    async function carregarImagemBase64(caminho) {
+        try {
+            const resp = await fetch(caminho);
+            if (!resp.ok) return null;
+            const blob = await resp.blob();
+            return await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            });
+        } catch {
+            return null;
+        }
+    }
+
+    if (btnExportPdf) {
+        btnExportPdf.addEventListener('click', async () => {
+            if (carrinho.length === 0) {
+                alert('Adicione produtos antes de gerar o PDF!');
+                return;
+            }
+
+            if (!window.jspdf || !window.jspdf.jsPDF) {
+                alert('Biblioteca de PDF não carregada. Verifique o script jsPDF no index.html.');
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const docPdf = new jsPDF({ unit: 'mm', format: 'a4' });
+            const { aliqIpi, fatorIpi, totalLiquido, totalComIpi } = calcularTotaisComIpi();
+
+            const logoMinha = await carregarImagemBase64('./logo-minha.png');
+            const logoRep = await carregarImagemBase64('./logo-representada.png');
+
+            let y = 14;
+
+            if (logoMinha) {
+                docPdf.addImage(logoMinha, 'PNG', 15, y, 30, 15);
+            }
+            if (logoRep) {
+                docPdf.addImage(logoRep, 'PNG', 165, y, 30, 15);
+            }
+
+            docPdf.setFont('helvetica', 'bold');
+            docPdf.setFontSize(13);
+            docPdf.text('ORÇAMENTO / COTAÇÃO', 105, y + 6, { align: 'center' });
+
+            docPdf.setFont('helvetica', 'normal');
+            docPdf.setFontSize(9);
+            const dataHoje = new Date().toLocaleDateString('pt-BR');
+            docPdf.text(`Data: ${dataHoje}  |  IPI: ${aliqIpi}%`, 105, y + 12, { align: 'center' });
+
+            y += 22;
+            docPdf.setDrawColor(190);
+            docPdf.line(15, y, 195, y);
+            y += 7;
+
+            docPdf.setFontSize(10);
+
+            carrinho.forEach((item) => {
+                if (y > 250) {
+                    docPdf.addPage();
+                    y = 18;
+                }
+
+                const unitLiq = item.valorUnitarioFinal;
+                const unitComIpi = unitLiq * fatorIpi;
+
+                docPdf.setFont('helvetica', 'bold');
+                docPdf.text(formatarTituloItem(item), 15, y);
+                y += 5;
+
+                docPdf.setFont('helvetica', 'normal');
+                docPdf.text(`Qtd: ${item.quantidade}`, 15, y);
+                y += 5;
+                docPdf.text(`Valor unitário: ${formatarMoeda(unitLiq)}`, 15, y);
+                y += 5;
+                docPdf.text(`Valor unitario com imposto: ${formatarMoeda(unitComIpi)}`, 15, y);
+                y += 5;
+                docPdf.text(`Total Liquido: ${formatarMoeda(item.valorTotalLinha)}`, 15, y);
+                y += 8;
+            });
+
+            if (y > 240) {
+                docPdf.addPage();
+                y = 18;
+            }
+
+            docPdf.line(15, y, 195, y);
+            y += 7;
+
+            docPdf.setFont('helvetica', 'bold');
+            docPdf.setFontSize(11);
+            docPdf.text(`Total Liquido: ${formatarMoeda(totalLiquido)}`, 15, y);
+            y += 6;
+            docPdf.text(`TOTAL COM IMPOSTO: ${formatarMoeda(totalComIpi)}`, 15, y);
+            y += 9;
+
+            docPdf.setFont('helvetica', 'normal');
+            docPdf.setFontSize(9);
+            docPdf.text('*Itens sem impostos calculados.', 15, y);
+            y += 5;
+            docPdf.text('*Frete FOB (Por conta do cliente).', 15, y);
+
+            docPdf.save(`orcamento_${new Date().toISOString().slice(0, 10)}.pdf`);
+        });
+    }
 });
